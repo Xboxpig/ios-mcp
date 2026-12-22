@@ -4,6 +4,9 @@
 #import <Preferences/PSTableCell.h>
 #import <UIKit/UIKit.h>
 #import <spawn.h>
+#import <sys/un.h>
+#import <sys/socket.h>
+#import <unistd.h>
 #include <string.h>
 #include <roothide.h>
 #import "../IOSMCPPreferences.h"
@@ -820,28 +823,16 @@ static BOOL IOSMCPEnabledPreference(void) {
 }
 
 - (void)fetchServerRunningOnPort:(uint16_t)port completion:(void (^)(BOOL running, NSError *error))completion {
-    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"http://127.0.0.1:%u/health", (unsigned int)port]];
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    request.timeoutInterval = 5.0;
-    request.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
-
-    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-    configuration.timeoutIntervalForRequest = 5.0;
-    configuration.timeoutIntervalForResource = 6.0;
-
-    NSURLSession *session = [NSURLSession sessionWithConfiguration:configuration];
-    NSURLSessionDataTask *task = [session dataTaskWithRequest:request
-                                            completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        BOOL running = [self isHealthyServerResponseData:data response:response error:error];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) {
-                completion(running, error);
-            }
-        });
-
-        [session finishTasksAndInvalidate];
-    }];
-    [task resume];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
+        struct sockaddr_un addr = {0};
+        addr.sun_family = AF_UNIX;
+        addr.sun_len = sizeof(addr);
+        snprintf(addr.sun_path,sizeof(addr.sun_path),"/var/mobile/Library/Caches/ios-mcp-%u.sock",port);
+        int fd = socket(AF_UNIX,SOCK_STREAM,0);
+        BOOL running = fd >= 0 && connect(fd,(struct sockaddr *)&addr,sizeof(addr)) == 0;
+        if (fd >= 0) close(fd);
+        dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(running,nil); });
+    });
 }
 
 - (void)pollServerStatusExpectingRunning:(BOOL)expectedRunning
@@ -1256,11 +1247,8 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
 }
 
 - (NSString *)codexPrompt {
-    NSString *promptFormat = IOSMCPLocalizedString(@"MCP_PROMPT");
-    return [NSString stringWithFormat:
-            promptFormat,
-            IOSMCPServiceURLString(),
-            IOSMCPHealthURLString()];
+    return [NSString stringWithFormat:@"iOS MCP via SSH public key · root@%@ · ssh_stdio.py --port %u",
+            IOSMCPCurrentLANIPAddress(), IOSMCPConfiguredPort()];
 }
 
 - (void)showAlertWithTitle:(NSString *)title message:(NSString *)message {

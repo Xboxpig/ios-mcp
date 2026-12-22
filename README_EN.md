@@ -1,5 +1,7 @@
 # iOS MCP
 
+> This branch uses SSH public-key authentication and stdio. The LAN HTTP listener is disabled. See [SSH setup and tests](SSH-LOCAL.md). HTTP URLs below apply to upstream builds only.
+
 [中文](README.md) | English
 
 iOS MCP is an [MCP (Model Context Protocol)](https://modelcontextprotocol.io) server that runs on jailbroken iPhones, enabling AI agents (Claude, Codex, Cursor, etc.) to directly control iOS devices.

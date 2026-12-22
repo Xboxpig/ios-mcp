@@ -14,9 +14,9 @@ TWEAK_NAME = ios-mcp
 BUNDLE_NAME = iosmcpprefs
 
 ios-mcp_FILES = Tweak.x MCPServer.m MCPLogger.m HIDManager.m ScreenManager.m ClipboardManager.m AppManager.m AccessibilityManager.m TextInputManager.m FileSystemManager.m LogManager.m OCRManager.m MCPProcessUtil.m MCPAXQueryContext.m MCPAXRemoteContextResolver.m MCPUIElementSerializer.m MCPUIElementsFacade.m MCPAXAttributeBridge.m MCPAXNodeSource.m
-ios-mcp_FILES += VisionOCREngine.m PaddleOCRManager.m MCPOCRRequestContext.m
+ios-mcp_FILES += MCPOCRWorker.m VisionOCREngine.m PaddleOCRManager.m MCPOCRRequestContext.m
 ios-mcp_CFLAGS = -fobjc-arc -Wno-unused-function -Wno-deprecated-declarations
-ios-mcp_FRAMEWORKS = IOKit UIKit CoreGraphics QuartzCore MobileCoreServices AVFoundation Security Vision
+ios-mcp_FRAMEWORKS = IOKit UIKit CoreGraphics QuartzCore MobileCoreServices AVFoundation Security
 
 ifeq ($(THEOS_PACKAGE_SCHEME),roothide)
     ios-mcp_LIBRARIES = roothide
@@ -34,6 +34,12 @@ iosmcpprefs_LDFLAGS = -F$(THEOS)/sdks/iPhoneOS16.5.sdk/System/Library/PrivateFra
 iosmcpprefs_INSTALL_PATH = /Library/PreferenceBundles
 iosmcpprefs_RESOURCE_DIRS = prefs/Resources
 
+TOOL_NAME = mcp-vision-worker
+mcp-vision-worker_FILES = VisionWorker.m
+mcp-vision-worker_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
+mcp-vision-worker_FRAMEWORKS = Foundation UIKit CoreGraphics Vision CoreVideo ImageIO
+mcp-vision-worker_INSTALL_PATH = /usr/libexec/ios-mcp
+include $(THEOS_MAKE_PATH)/tool.mk
 include $(THEOS_MAKE_PATH)/tweak.mk
 include $(THEOS_MAKE_PATH)/bundle.mk
 

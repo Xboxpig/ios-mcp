@@ -13,6 +13,8 @@
 #import "MCPLogger.h"
 #import <UIKit/UIKit.h>
 #import <sys/socket.h>
+#import <sys/un.h>
+#import <sys/stat.h>
 #import <netinet/in.h>
 #import <arpa/inet.h>
 #import <unistd.h>
@@ -32,7 +34,7 @@
 #define MCP_PROTOCOL_VERSION_LATEST @"2025-11-25"
 #define MCP_PROTOCOL_VERSION_LEGACY @"2025-03-26"
 #define MCP_SERVER_NAME             @"ios-mcp"
-#define MCP_SERVER_VERSION          @"1.2.8"
+#define MCP_SERVER_VERSION          @"1.2.8-local.1"
 #define HTTP_BUF_SIZE        (256 * 1024)
 #define MCP_MAX_CHUNK_LINE   (8 * 1024)
 #define MCP_UPLOAD_DIR       @"/var/mobile/Library/Caches/ios-mcp-uploads"
@@ -513,6 +515,8 @@ static NSArray<NSString *> *MCPLockGuardAllowedTools(void) {
             @"press_power",
             @"press_home",
             @"wake_and_home",
+            @"unlock_iphone",
+            @"get_unlock_state",
             @"get_screen_info",
             @"screenshot",
             @"get_frontmost_app",
@@ -948,7 +952,7 @@ static const void *MCPServerLifecycleQueueKey = &MCPServerLifecycleQueueKey;
     if (_lifecycleState != MCPServerLifecycleStateStopped) return;
     _lifecycleState = MCPServerLifecycleStateStarting;
 
-    int sock = socket(AF_INET, SOCK_STREAM, 0);
+    int sock = socket(AF_UNIX, SOCK_STREAM, 0);
     if (sock < 0) {
         int socketError = errno;
         MCP_LOG(@"Failed to create socket: %s", strerror(socketError));
@@ -975,16 +979,16 @@ static const void *MCPServerLifecycleQueueKey = &MCPServerLifecycleQueueKey;
         return;
     }
 
-    int reuse = 1;
-    setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
-
-    struct sockaddr_in addr;
-    memset(&addr, 0, sizeof(addr));
-    addr.sin_family      = AF_INET;
-    addr.sin_port        = htons(port);
-    addr.sin_addr.s_addr = INADDR_ANY;
-
-    if (bind(sock, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+    // Only a local root client (normally started by sshd) may submit requests.
+    struct sockaddr_un addr = {0};
+    addr.sun_family = AF_UNIX;
+    addr.sun_len = sizeof(addr);
+    snprintf(addr.sun_path, sizeof(addr.sun_path), "/var/mobile/Library/Caches/ios-mcp-%u.sock", port);
+    struct stat previous;
+    if (lstat(addr.sun_path, &previous) == 0 && S_ISSOCK(previous.st_mode) && previous.st_uid == geteuid())
+        unlink(addr.sun_path);
+    if (bind(sock, (struct sockaddr *)&addr, sizeof(addr)) < 0 ||
+        chmod(addr.sun_path, 0600) < 0) {
         int socketError = errno;
         MCP_LOG(@"Failed to bind on port %d: %s", port, strerror(socketError));
         close(sock);
@@ -1159,6 +1163,12 @@ static const void *MCPServerLifecycleQueueKey = &MCPServerLifecycleQueueKey;
             break;
         }
         accepted++;
+        uid_t uid;
+        gid_t gid;
+        if (getpeereid(client, &uid, &gid) != 0 || uid != 0) {
+            close(client);
+            continue;
+        }
 
         if (!MCPConfigureAcceptedSocket(client)) {
             int configurationError = errno;
@@ -1898,7 +1908,7 @@ static NSString *MCPLogId(id reqId) {
         }
         // Resolve omitted engine exactly as the execution layer does: default Paddle
         // requests also need cancellation, disconnect and request-deadline tracking.
-        if (performsOCR && [(arguments[@"engine"] ?: [OCRManager defaultEngine]) isEqual:@"paddleocr"]) {
+        if (performsOCR) {
             ocrContext = [MCPOCRRequestContext beginRequest:request[@"id"] session:session socket:clientSocket];
             if (!ocrContext) {
                 [self sendJSONResponse:clientSocket status:200 body:[self mcpError:request[@"id"] code:-32600 message:@"Duplicate active OCR request id"] requestLogId:requestLogId];
@@ -2090,6 +2100,18 @@ static NSString *MCPLogId(id reqId) {
                     @"duration": @{@"type": @"number", @"description": @"Hold duration in milliseconds (default: 100)"}
                 }
             }
+        },
+        @{
+            @"name": @"get_unlock_state",
+            @"description": @"Return live screen and lock state without waking. Only ready=true confirms UI availability.",
+            @"inputSchema": @{@"type":@"object", @"properties":@{}, @"additionalProperties":@NO}
+        },
+        @{
+            @"name": @"unlock_iphone",
+            @"description": @"Wake once and wait for owner authentication on the phone. If Face ID remains visible, ask the owner to tap the label on the phone. Never provide a passcode. Continue only if ready=true.",
+            @"inputSchema": @{@"type":@"object", @"additionalProperties":@NO, @"properties":@{
+                @"timeout_seconds": @{@"type":@"integer", @"minimum":@1, @"maximum":@50, @"default":@35}
+            }}
         },
         @{
             @"name": @"wake_and_home",
@@ -2652,6 +2674,11 @@ static NSString *MCPLogId(id reqId) {
         return [self executeButtonPress:reqId button:HIDButtonPower args:args label:@"Power"];
     } else if ([toolName isEqualToString:@"press_home"]) {
         return [self executeButtonPress:reqId button:HIDButtonHome args:args label:@"Home"];
+    } else if ([toolName isEqualToString:@"get_unlock_state"]) {
+        if (args.count) return [self mcpError:reqId code:-32602 message:@"No arguments expected"];
+        return [self mcpSuccess:reqId structuredContent:[[ScreenManager sharedInstance] deviceInteractionState]];
+    } else if ([toolName isEqualToString:@"unlock_iphone"]) {
+        return [self executeUnlock:reqId args:args];
     } else if ([toolName isEqualToString:@"wake_and_home"]) {
         return [self executeWakeAndHome:reqId args:args];
     } else if ([toolName isEqualToString:@"toggle_mute"]) {
@@ -2862,6 +2889,41 @@ static NSString *MCPLogId(id reqId) {
     return ok;
 }
 
+- (NSDictionary *)executeUnlock:(id)reqId args:(NSDictionary *)args {
+    NSNumber *seconds = args[@"timeout_seconds"] ?: @35;
+    if (args.count > (args[@"timeout_seconds"] ? 1 : 0) ||
+        ![seconds isKindOfClass:NSNumber.class] ||
+        CFGetTypeID((__bridge CFTypeRef)seconds) == CFBooleanGetTypeID() ||
+        seconds.doubleValue != seconds.integerValue || seconds.integerValue < 1 || seconds.integerValue > 50)
+        return [self mcpError:reqId code:-32602 message:@"Only timeout_seconds (integer 1..50) is accepted"];
+    static NSLock *gate;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ gate = [NSLock new]; });
+    if (![gate tryLock]) return [self mcpSuccess:reqId structuredContent:@{@"ready":@NO, @"status":@"busy"}];
+    @try {
+        double deadline = NSProcessInfo.processInfo.systemUptime + seconds.integerValue;
+        ScreenManager *screen = [ScreenManager sharedInstance];
+        NSDictionary *state = [screen deviceInteractionState];
+        NSString *status = @"already_unlocked";
+        if (![state[@"ready"] boolValue]) {
+            if ([state[@"unlock_state"] isEqual:@"unknown"])
+                return [self mcpSuccess:reqId structuredContent:@{@"ready":@NO, @"status":@"unknown", @"device_state":state}];
+            NSDictionary *wake = [self executeWakeAndHome:reqId args:@{}];
+            if (wake[@"error"] || [wake[@"result"][@"isError"] boolValue]) return wake;
+            do {
+                state = [screen deviceInteractionState];
+                if ([state[@"ready"] boolValue] || NSProcessInfo.processInfo.systemUptime >= deadline) break;
+                usleep(250000);
+            } while (YES);
+            status = [state[@"ready"] boolValue] ? @"unlocked" : @"timeout";
+        }
+        return [self mcpSuccess:reqId structuredContent:@{@"ready":state[@"ready"] ?: @NO,
+            @"status":status, @"device_state":state}];
+    } @finally {
+        [gate unlock];
+    }
+}
+
 - (NSDictionary *)executeWakeAndHome:(id)reqId args:(NSDictionary *)args {
     NSString *paramError = nil;
     NSString *sequence = nil;
@@ -2893,7 +2955,7 @@ static NSString *MCPLogId(id reqId) {
         id screenOnValue = beforeState[@"screen_on"];
         BOOL screenOnKnown = [screenOnValue respondsToSelector:@selector(boolValue)];
         BOOL screenOn = screenOnKnown ? [screenOnValue boolValue] : NO;
-        sequenceUsed = ((lockScreenVisibleKnown && lockScreenVisible) || (screenOnKnown && screenOn)) ? @"home_twice" : @"power_then_home";
+        sequenceUsed = (screenOnKnown ? screenOn : (lockScreenVisibleKnown && lockScreenVisible)) ? @"home_twice" : @"power_then_home";
     }
 
     NSString *err = nil;

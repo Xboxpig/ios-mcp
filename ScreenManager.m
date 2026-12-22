@@ -303,7 +303,14 @@ __attribute__((constructor)) static void _resolveScreenImageFunc(void) {
     }
     state[@"screen_on_known"] = @(screenOnKnown);
 
-    state[@"automation_hint"] = @"If locked or the screen is off, do not assume one Home press reaches the Home screen. Use wake_and_home, or press Power then Home, or press Home twice, then verify with screenshot/get_ui_elements.";
+    BOOL ready = lockedKnown && !locked && lockScreenVisibleKnown && !lockScreenVisible &&
+                 screenOnKnown && screenOn && protectedDataAvailable;
+    state[@"ready"] = @(ready);
+    state[@"unlock_state"] = ready ? @"unlocked" :
+        (screenOnKnown && !screenOn) ? @"screen_off" :
+        (lockedKnown && locked) ? @"locked" :
+        (lockScreenVisibleKnown && lockScreenVisible) ? @"lock_screen_visible" : @"unknown";
+    state[@"automation_hint"] = @"Use unlock_iphone to request owner authentication. Continue only when ready is true.";
 
     return [state copy];
 }

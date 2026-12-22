@@ -1,5 +1,7 @@
 # iOS MCP
 
+> 本分支使用 SSH 公钥认证和 stdio，已关闭原版局域网 HTTP 监听。连接、测试与回退请见 [SSH 本地版说明](SSH-LOCAL.md)。下文的 HTTP 地址仅适用于上游版本。
+
 中文 | [English](README_EN.md) 
 
 iOS MCP 是一个运行在越狱 iPhone 上的 [MCP (Model Context Protocol)](https://modelcontextprotocol.io) 服务器，让 AI 代理（Claude、Codex、Cursor 等）能够直接操控 iOS 设备。
