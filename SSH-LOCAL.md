@@ -4,7 +4,7 @@
 
 ## 连接
 
-Codex 以 stdio 启动 client/ssh_stdio.py。此脚本只转发 JSON-RPC。Objective-C 服务保留 HTTP 消息格式，只监听设备内的 Unix 域套接字。端口配置现在用作套接字名后缀，默认 8090。设置页更改编号后客户端 --port 也要更新。
+Codex 可通过 [Computer Use 风格的 JS 客户端](client/cua/README.md) 使用持久化会话、AX 编号、增量更新和截图，也可以直接以 stdio 启动 client/ssh_stdio.py。两种方式都由此 Python 脚本转发 JSON-RPC。Objective-C 服务保留 HTTP 消息格式，只监听设备内的 Unix 域套接字。端口配置现在用作套接字名后缀，默认 8090。设置页更改编号后客户端 --port 也要更新。
 
 ```sh
 python3 client/ssh_stdio.py --host PHONE_IP --identity KEY_FILE --known-hosts HOSTS_FILE

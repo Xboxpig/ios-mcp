@@ -1,0 +1,16 @@
+{
+  "name": "ios-mcp-cua",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
+    "acorn": "8.19.2",
+    "quickjs-emscripten-core": "0.32.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pilot</title>
+<style>
+:root{color-scheme:light dark;--teal:#08736c;--card:#fff;--sub:#536769}
+body{margin:0;background:#eff5f3;color:#183331;font:16px -apple-system,sans-serif}main{max-width:520px;margin:12vh auto 0;padding:0 24px}
+h1{margin:8px 0;font-size:48px;letter-spacing:-2px}b{color:var(--teal);font:600 12px ui-monospace,monospace;letter-spacing:2px}
+p,output{color:var(--sub);line-height:1.6;font-size:14px}section{background:var(--card);padding:22px;border-radius:20px;margin:32px 0}
+label{font-weight:600}input,button{display:block;box-sizing:border-box;width:100%;font:inherit;padding:13px 14px;border-radius:12px}
+input{border:1px solid #99b7ae;background:transparent;margin:16px 0 10px}button{background:var(--teal);border:none;color:var(--card);font-weight:600}
+output{display:block;margin-top:14px;word-break:break-word}
+@media(prefers-color-scheme:dark){:root{--teal:#79e2c9;--card:#17302e;--sub:#bed2cb}body{background:#0b1f1f;color:#eefaf5}}
+</style><main><b>WKWEBVIEW / IOS</b><h1>Pilot</h1><p>在地址栏输入网址，或用下方表单测试自动化。</p>
+<section><label for="sample">本地输入测试</label><input id="sample" placeholder="输入一段文字" autocomplete="off">
+<button id="apply" onclick="document.querySelector('output').textContent=document.querySelector('input').value || '输入框为空'">显示文字</button>
+<output id="result">内容只在此页面显示。</output></section></main></html>
